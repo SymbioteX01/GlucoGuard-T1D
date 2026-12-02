@@ -18,15 +18,14 @@ This document describes every feature in GlucoGuard-T1D, its current implementat
 - New users register on `register.html` — a display name, email, and password are required.
 - Existing users sign in on `login.html`.
 - Every authenticated page calls `guardPage()` on load, which uses `onAuthStateChanged` to redirect unauthenticated visitors to `login.html`.
-- Logout clears the Firebase session and redirects to `index.html`.
+- Logout clears the Firebase session and redirects to `login.html`.
 
 **Validations:**
-- Password must be at least 6 characters (Firebase minimum).
+- Password must be at least 8 characters (the registration form enforces 8; Firebase's minimum is 6).
 - Confirm-password field must match.
 - Email format validated by Firebase.
 
 **Known limitations:**
-- No "Forgot password" / password reset flow in the UI (Firebase supports it via `sendPasswordResetEmail` but the button is not wired up).
 - No third-party OAuth (Google sign-in, etc.).
 - No email verification step.
 
@@ -41,7 +40,7 @@ This document describes every feature in GlucoGuard-T1D, its current implementat
 - Empty state shown when no readings exist for today.
 
 **Known limitations:**
-- Dashboard statistics are computed client-side from the latest 20 Firestore records.
+- Dashboard statistics are computed client-side from the latest 30 glucose records.
 - No server-side aggregation; large datasets may feel slow on first load.
 
 ---
@@ -49,9 +48,9 @@ This document describes every feature in GlucoGuard-T1D, its current implementat
 ## 3. Glucose Logging ✅
 
 **How it works:**
-- User enters a blood glucose value (mg/dL), an optional insulin dose and type, and optional notes on `add.html`.
+- User enters a blood glucose value (mg/dL), context, and optional timestamp on `add.html`. Insulin is logged from a separate form on the same page.
 - Input validated: glucose must be 1–600 mg/dL; insulin dose (if provided) must be 0.5–100 U.
-- Data is written to `/users/{uid}/glucose/{autoId}` and `/users/{uid}/insulin/{autoId}` in Firestore.
+- Data is written to `/users/{uid}/glucose_logs/{autoId}` and `/users/{uid}/insulin_logs/{autoId}` in Firestore.
 - After saving, the user is redirected to the dashboard.
 
 **Known limitations:**
@@ -63,9 +62,9 @@ This document describes every feature in GlucoGuard-T1D, its current implementat
 ## 4. Insulin Logging ✅
 
 **How it works:**
-- Logged alongside a glucose reading on `add.html`.
+- Logged from a separate form on `add.html`.
 - Insulin type (rapid-acting, long-acting, mixed) is recorded with the dose.
-- Stored in `/users/{uid}/insulin/{autoId}`.
+- Stored in `/users/{uid}/insulin_logs/{autoId}`.
 
 **Known limitations:**
 - Insulin data is displayed in history but not in a dedicated insulin-only chart.
@@ -124,7 +123,7 @@ Roti, Rice (white/brown), Idli, Poha, Upma, Puri, Bhatura, Aloo Paratha, Naan, D
 
 **Known limitations:**
 - No real computer vision / AI integration.
-- Photo is not uploaded to Firebase Storage from this page (only profile photos use Storage).
+- Photo is not uploaded to Firebase Storage from this page. No current feature uploads to Storage; `storage.rules` is prepared for the planned profile-photo feature.
 - Scan results are not saved automatically — the user must log the meal separately via `meals.html`.
 
 ---
@@ -174,15 +173,15 @@ Roti, Rice (white/brown), Idli, Poha, Upma, Puri, Bhatura, Aloo Paratha, Naan, D
 ## 10. User Profile ✅
 
 **How it works:**
-- `profile.html` lets the user update their display name, age, diagnosis year, and insulin types.
-- Profile data is stored in `/users/{uid}/profile` as a single Firestore document.
-- Profile photo upload uses Firebase Storage at `/users/{uid}/photo.jpg`.
-- Validation: name must be 2+ characters; age must be 1–120.
+- `profile.html` lets the user update their display name and age, and save optional caregiver details.
+- Profile data is stored in `/users/{uid}`; caregiver data is stored in `/users/{uid}/caregiver/profile`.
+- Validation: name must not be empty; age must be 1–120.
 
 **Known limitations:**
-- Profile photo upload is wired but not all browsers handle the preview consistently.
+- Profile photo upload is **not implemented**. `storage.rules` is prepared for a future photo-upload feature.
 - No account deletion workflow.
-- Diagnosis year is stored as a string; not validated beyond being a 4-digit number.
+- Diagnosis year and insulin-type fields shown in older documentation are not present in the current UI.
+- Caregiver phone numbers are stored but no SMS notification backend exists.
 
 ---
 
@@ -190,8 +189,8 @@ Roti, Rice (white/brown), Idli, Poha, Upma, Puri, Bhatura, Aloo Paratha, Naan, D
 
 **Current state:**
 - UI for entering a caregiver phone number exists in `profile.html`.
-- **No backend implementation.** Entered numbers are not saved or used.
-- No SMS or push notification service is connected.
+- Caregiver details are saved to Firestore at `/users/{uid}/caregiver/profile`.
+- **No SMS backend exists.** Saved numbers are not sent anywhere, and no push notification service is connected.
 
 **Planned implementation would require:**
 - A Firebase Cloud Function (server-side) to trigger on HIGH risk events.

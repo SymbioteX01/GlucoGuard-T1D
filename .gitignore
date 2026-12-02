@@ -8,12 +8,17 @@
 # ---------------------------
 # NEVER commit service-account keys or private credentials.
 service-account*.json
+serviceAccountKey*.json
+*service-account*.json
 *-credentials.json
 *-service-account.json
 google-services.json
 firebase-adminsdk*.json
+application_default_credentials.json
 
 # Local firebase config override (use firebase-config.js for web config)
+# NOTE: js/firebase-config.js is intentionally tracked — it contains only
+# public Firebase browser configuration, not private credentials.
 firebase-config.local.js
 
 # Firebase CLI caches
@@ -26,9 +31,12 @@ ui-debug.log
 # ---------------------------
 # Environment variables
 # ---------------------------
+# This static app does not load .env files. They are ignored so tooling and
+# local experiments cannot accidentally commit secrets. Keep .env.example
+# placeholders only.
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
 
 # ---------------------------
 # OS artefacts

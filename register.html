@@ -78,7 +78,11 @@
   import { checkFirebaseAvailability } from "./js/app.js";
   import { showToast, setButtonLoading, showInlineError, clearInlineError, friendlyAuthError } from "./js/ui.js";
 
-  guardPage(() => {}); // redirect logged-in users to dashboard
+  guardPage((user, ready) => {
+    // If configuration is missing/invalid, show a helpful banner on load
+    // instead of leaving the page blank or failing only on submit.
+    if (!ready) checkFirebaseAvailability();
+  });
 
   const form = document.getElementById("register-form");
   const errorEl = document.getElementById("register-error");
@@ -115,7 +119,7 @@
       await registerUser({ name, email, password });
       window.location.href = "dashboard.html";
     } catch (err) {
-      console.error(err);
+      console.error("Registration failed:", err && err.code ? err.code : "unknown error");
       showInlineError(errorEl, friendlyAuthError(err));
     } finally {
       setButtonLoading(btn, false);

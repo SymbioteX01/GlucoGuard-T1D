@@ -57,7 +57,7 @@ built for the Indian dietary context.*
 
 GlucoGuard-T1D is a **client-side web application** designed to help individuals with Type 1 Diabetes (T1D) track their blood glucose levels, log insulin doses, monitor their meals, and assess their risk of hypoglycaemia — all within a clean, mobile-friendly interface.
 
-The application runs entirely in the browser with no backend server. Firebase handles authentication, real-time data storage, and file storage. No data is ever processed on a third-party server beyond Firebase's own infrastructure.
+The application runs entirely in the browser with no backend server. Firebase handles authentication and cloud data storage. Firebase Storage is initialized for a planned profile-photo feature, but no current UI uploads files. No data is processed on a third-party server beyond Firebase's own infrastructure.
 
 ---
 
@@ -74,7 +74,7 @@ Living with Type 1 Diabetes in India presents unique challenges:
 
 ## Our Solution
 
-GlucoGuard-T1D brings together **glucose tracking, Indian meal logging, and risk assessment** in a single, offline-capable progressive web application:
+GlucoGuard-T1D brings together **glucose tracking, Indian meal logging, and risk assessment** in a single, mobile-first web application:
 
 | Pain Point | GlucoGuard-T1D Solution |
 |---|---|
@@ -97,7 +97,7 @@ GlucoGuard-T1D brings together **glucose tracking, Indian meal logging, and risk
 | 📷 **Food Scanning** | ⚙️ | UI prototype with manual search fallback |
 | ⚠️ **Hypo Risk Score** | ✅ | 5-factor rule-based risk engine + gauge |
 | 📈 **History & Charts** | ✅ | 30-entry time-series charts + data table |
-| 👤 **User Profile** | ✅ | Name, age, diagnosis year, photo upload |
+| 👤 **User Profile** | ✅ | Name, age, caregiver settings |
 | 📱 **Mobile-First** | ✅ | Responsive layout with bottom nav on mobile |
 | 📲 **Caregiver SMS** | 🔮 | Planned — UI placeholder present |
 
@@ -114,7 +114,7 @@ GlucoGuard-T1D brings together **glucose tracking, Indian meal logging, and risk
 | **Vanilla JavaScript (ES Modules)** | All application logic — no frameworks |
 | **Firebase Authentication** | Email/password user accounts |
 | **Cloud Firestore** | Real-time NoSQL database, per-user data |
-| **Firebase Storage** | Profile photo uploads |
+| **Firebase Storage** | Initialized for planned profile-photo uploads; no current UI upload path |
 | **Chart.js 4.4.4** | Blood glucose trend charts and history views |
 | **Google Fonts** | Plus Jakarta Sans, Manrope |
 
@@ -130,7 +130,7 @@ GlucoGuard-T1D brings together **glucose tracking, Indian meal logging, and risk
 │                                                  │
 │  10 HTML pages                                   │
 │  ├── 3 CSS files (design system)                 │
-│  └── 14 JS ES Modules                            │
+│  └── 15 JS ES Modules                            │
 │       ├── firebase-config.js  (SDK init)         │
 │       ├── auth.js             (Auth + guardPage) │
 │       ├── firestore.js        (DB helpers)       │
@@ -148,13 +148,14 @@ GlucoGuard-T1D brings together **glucose tracking, Indian meal logging, and risk
          │  ├───────────────┤  │
          │  │  Firestore    │  │
          │  │  /users/{uid} │  │
-         │  │    /glucose   │  │
-         │  │    /insulin   │  │
-         │  │    /meals     │  │
-         │  │    /profile   │  │
+         │  │  /glucose_logs│  │
+         │  │  /insulin_logs│  │
+         │  │  /meals       │  │
+         │  │  /activity    │  │
          │  ├───────────────┤  │
          │  │  Storage      │  │
          │  │  /users/{uid} │  │
+         │  │  (planned)    │  │
          │  └───────────────┘  │
          └─────────────────────┘
 ```
@@ -199,7 +200,8 @@ GlucoGuard-T1D/
 │   ├── risk.js
 │   ├── risk-page.js
 │   ├── scan.js
-│   └── scan-page.js
+│   ├── scan-page.js
+│   └── profile.js
 │
 ├── assets/
 │   ├── icons/favicon.svg
@@ -208,6 +210,7 @@ GlucoGuard-T1D/
 ├── docs/
 │   ├── ARCHITECTURE.md
 │   ├── FIREBASE_SETUP.md
+│   ├── SECURITY.md
 │   └── FEATURES.md
 │
 ├── firestore.rules
@@ -259,13 +262,19 @@ Then open **http://localhost:8080** in your browser.
 
 ## Firebase Configuration
 
-The file `js/firebase-config.js` contains your Firebase project credentials. These are **web API keys** — they are designed to be public and do not grant administrative access. Security is enforced by Firestore and Storage rules, not by hiding the key.
+The file `js/firebase-config.js` contains the Firebase Web App configuration. These are **public browser identifiers** — they identify the project and are designed to be shipped to clients. They do **not** grant administrative access, and hiding them in a frontend `.env` file would not make them secret.
 
-> See [SECURITY.md](SECURITY.md) for a full explanation of the security model.
+Security is enforced by:
 
-For teams or public forks: replace the config with your own Firebase project values so contributors use their own isolated environment.
+- Firebase Authentication,
+- Firestore and Storage security rules,
+- Google Cloud API key restrictions (API allowlist + website/referrer allowlist).
 
-Full setup instructions: [docs/FIREBASE_SETUP.md](docs/FIREBASE_SETUP.md)
+The key **must be restricted** before the app is considered production-safe. Follow [docs/FIREBASE_SETUP.md](docs/FIREBASE_SETUP.md#step-8--harden-the-google-cloud-api-key-required-for-production) and the operational checklist in [docs/SECURITY.md](docs/SECURITY.md).
+
+> See [SECURITY.md](SECURITY.md) for the full security model and the GitHub secret-scanning alert guidance.
+
+For teams or public forks: replace the config with your own Firebase project values so contributors use their own isolated environment. Never commit service-account JSON, Admin SDK keys, or OAuth client secrets.
 
 ---
 
@@ -307,12 +316,13 @@ Your app will be live at `https://YOUR_USERNAME.github.io/GlucoGuard-T1D/`.
 ## Security
 
 - **Per-user data isolation** via Firestore security rules — no user can access another's data.
-- **Image-only, 8 MB max** file uploads via Storage security rules.
-- **Input validation** on all forms (client-side) + Firebase rules (server-side boundary).
-- **XSS prevention** via `escapeHtml()` on all dynamic DOM insertions.
-- **No private credentials** in source code — `firebase-config.js` contains only public web config values.
+- **Image-only, 8 MB max** uploads via Storage security rules (SVG excluded; upload UI is planned, not current).
+- **Input validation** on forms (client-side) + Firebase rules (server-side boundary).
+- **XSS prevention** via `escapeHtml()` on dynamic DOM insertions.
+- **No private credentials** in source code — `firebase-config.js` contains only public Firebase browser configuration.
+- **API key restrictions** required in Google Cloud: Firebase API allowlist + approved deployment origins. See [docs/SECURITY.md](docs/SECURITY.md).
 
-See [SECURITY.md](SECURITY.md) for the full security policy and vulnerability reporting process.
+See [SECURITY.md](SECURITY.md) for the security policy and [docs/SECURITY.md](docs/SECURITY.md) for the Google Cloud/Firebase operations runbook.
 
 ---
 

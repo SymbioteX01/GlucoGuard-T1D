@@ -8,7 +8,7 @@ GlucoGuard-T1D is a **client-side web application** with no traditional backend 
 ┌──────────────────────────────────────────────────────────┐
 │                     Browser (Client)                      │
 │                                                          │
-│  HTML Pages ──► ES Module JS ──► Firebase SDK (compat)  │
+│  HTML Pages ──► ES Module JS ──► Firebase SDK (modular) │
 │                                                          │
 └──────────────────────┬───────────────────────────────────┘
                        │  HTTPS
@@ -22,7 +22,7 @@ GlucoGuard-T1D is a **client-side web application** with no traditional backend 
          │  │  (NoSQL document store)  │  │
          │  ├──────────────────────────┤  │
          │  │  Firebase Storage        │  │
-         │  │  (Profile photos)        │  │
+         │  │  (planned; no upload UI) │  │
          │  └──────────────────────────┘  │
          └────────────────────────────────┘
 ```
@@ -37,9 +37,9 @@ GlucoGuard-T1D is a **client-side web application** with no traditional backend 
 | Styling | CSS3 (custom properties, flexbox, grid) | — |
 | Scripting | Vanilla JavaScript ES Modules | ES2020+ |
 | Charts | Chart.js | 4.4.4 (CDN) |
-| Auth | Firebase Authentication | 9 compat |
-| Database | Cloud Firestore | 9 compat |
-| Storage | Firebase Storage | 9 compat |
+| Auth | Firebase Authentication | Firebase JS SDK 10.12.2 (modular, CDN) |
+| Database | Cloud Firestore | Firebase JS SDK 10.12.2 (modular, CDN) |
+| Storage | Firebase Storage | SDK initialized; no current upload UI |
 | Fonts | Google Fonts (Plus Jakarta Sans, Manrope) | — |
 
 No build tools, bundlers, or frameworks are required. The application runs directly in any modern browser.
@@ -61,7 +61,7 @@ GlucoGuard-T1D/
 ├── scan.html           # Food photo scan (stub → manual fallback)
 ├── risk.html           # Hypoglycemia risk assessment
 ├── history.html        # Historical charts and data table
-├── profile.html        # User settings and profile photo
+├── profile.html        # User settings (name, age, caregiver)
 │
 ├── css/
 │   ├── style.css       # Design tokens, base, typography, layout
@@ -82,7 +82,8 @@ GlucoGuard-T1D/
 │   ├── risk.js             # Risk scoring algorithm
 │   ├── risk-page.js        # Risk page controller + gauge
 │   ├── scan.js             # Scan utilities + drag-and-drop
-│   └── scan-page.js        # Scan page controller
+│   ├── scan-page.js        # Scan page controller
+│   └── profile.js          # Profile page controller
 │
 ├── assets/
 │   ├── icons/favicon.svg
@@ -91,6 +92,7 @@ GlucoGuard-T1D/
 ├── docs/
 │   ├── ARCHITECTURE.md     # This file
 │   ├── FIREBASE_SETUP.md   # Firebase project setup guide
+│   ├── SECURITY.md         # Security operations runbook
 │   └── FEATURES.md         # Feature reference + status
 │
 ├── firestore.rules         # Firestore security rules
@@ -122,7 +124,7 @@ firebase-config.js
        ├──► history.js
        ├──► risk.js ◄──── risk-page.js
        ├──► scan.js ◄──── scan-page.js
-       └──► profile.js (implicit via auth.js)
+       └──► profile.js
 
 app.js    ──► injected into every authenticated page
 ui.js     ──► shared utilities, imported where needed
@@ -132,26 +134,29 @@ food-database.js ──► meals.js, scan-page.js
 ### Key Module Responsibilities
 
 #### `firebase-config.js`
-Initialises the Firebase app and exports `auth`, `db`, and `storage` instances. This is the **single source of Firebase credentials** — all other modules import from here.
+Initialises the Firebase app and exports `auth`, `db`, and `storage` instances. This is the **single source of Firebase browser configuration** — all other modules import from here. The values are public identifiers, not secrets; the file validates required fields and shows a clear error banner if configuration is missing or still contains placeholders.
 
 #### `auth.js`
-- `guardPage()` — Wraps every authenticated page. Redirects to `login.html` if no user is signed in. Calls `app.js#initNav()` and the page's own init function once auth state is confirmed.
-- `registerUser(email, password, displayName)` — Creates a new Firebase Auth user and sets their `displayName`.
-- `loginUser(email, password)` — Firebase `signInWithEmailAndPassword` wrapper.
-- `logoutUser()` — Firebase `signOut` + redirect to `index.html`.
+- `guardPage()` — Wraps every authenticated page. Redirects to `login.html` if no user is signed in. Calls the page's own init function once auth state is confirmed.
+- `registerUser({ name, email, password })` — Creates a new Firebase Auth user, sets `displayName`, and creates the Firestore profile document.
+- `loginUser({ email, password })` — Firebase `signInWithEmailAndPassword` wrapper.
+- `logoutUser()` — Firebase `signOut` + redirect to `login.html`.
 
 #### `firestore.js`
 Thin wrapper around Firestore SDK. All reads and writes are **scoped to the authenticated user's UID**:
 ```
-/users/{uid}/glucose/{autoId}
-/users/{uid}/insulin/{autoId}
+/users/{uid}                              (profile document)
+/users/{uid}/glucose_logs/{autoId}
+/users/{uid}/insulin_logs/{autoId}
 /users/{uid}/meals/{autoId}
-/users/{uid}/profile  (single document)
+/users/{uid}/risk_predictions/{autoId}
+/users/{uid}/activity/{autoId}
+/users/{uid}/caregiver/profile
 ```
-Exported helpers: `addGlucose`, `getRecentGlucose`, `addInsulin`, `addMeal`, `getMeals`, `getHistory`, `saveProfile`, `getProfile`.
+Exported helpers: `addGlucoseLog`, `getRecentGlucoseLogs`, `addInsulinLog`, `getRecentInsulinLogs`, `addMeal`, `getRecentMeals`, `saveRiskPrediction`, `getRecentRiskPredictions`, `addActivityLog`, `saveCaregiver`, `getCaregiver`, `updateUserProfile`.
 
 #### `app.js`
-Injected into every authenticated page via a `<script type="module">` tag. Renders the side-navigation (desktop) and bottom-navigation (mobile) by inserting HTML into `#nav-container`. Sets the active state on the current page link.
+Imported by every authenticated page. Renders the side-navigation (desktop) and bottom-navigation (mobile) by inserting HTML into `#app-nav`, wires the logout button, and exposes `checkFirebaseAvailability()` for the configuration banner. Sets the active state on the current page link.
 
 #### `risk.js`
 Pure scoring function — no DOM, no Firebase. Accepts an array of recent glucose readings and returns `{ score, level, factors }`.
@@ -188,8 +193,8 @@ User visits any authenticated page
    Signed in  Not signed in
       │         │
       ▼         ▼
-  initNav()  redirect to
-  initPage()  login.html
+ injectNav()  redirect to
+ + page init  login.html
 ```
 
 ---
@@ -205,13 +210,13 @@ Validate inputs (client-side)
   insulin: 0.5–100 U (optional)
         │
         ▼
-addGlucose(uid, { value, timestamp, notes })
-addInsulin(uid, { dose, type, timestamp })  ← if dose provided
+addGlucoseLog(uid, { value, timestamp, notes })
+addInsulinLog(uid, { dose, type, timestamp })  ← if dose provided
         │
         ▼
 Firestore writes to:
-  /users/{uid}/glucose/{autoId}
-  /users/{uid}/insulin/{autoId}
+  /users/{uid}/glucose_logs/{autoId}
+  /users/{uid}/insulin_logs/{autoId}
         │
         ▼
 Redirect to dashboard.html
@@ -236,6 +241,8 @@ CSS custom properties define the design system:
 
 ## Firebase Integration Notes
 
-- The Firebase SDK is loaded via CDN (`compat` v9 namespace: `firebase/app`, `firebase/auth`, etc.). This avoids a build step while keeping module isolation via native ES modules.
+- The Firebase SDK is loaded from the Google CDN as **modular ES modules** (`firebase-app.js`, `firebase-auth.js`, `firebase-firestore.js`, `firebase-storage.js`) at version **10.12.2**. This avoids a build step while keeping module isolation via native ES modules.
 - Firestore **offline persistence** is not enabled by default — adding `enableIndexedDbPersistence(db)` would add offline support but is left for a future release.
-- Firebase Analytics is initialised but no custom events are tracked beyond the default page-view event.
+- Firebase Analytics is **not initialized**. The optional `measurementId` in the config is inert unless `getAnalytics()` is added.
+- Firebase Storage is initialized but the current UI does not upload files. `storage.rules` is prepared for the planned profile-photo feature.
+- The Web API key in `js/firebase-config.js` is public browser configuration. It must be restricted in Google Cloud; see [docs/SECURITY.md](SECURITY.md).

@@ -62,7 +62,11 @@
   import { checkFirebaseAvailability } from "./js/app.js";
   import { showToast, setButtonLoading, showInlineError, clearInlineError, friendlyAuthError } from "./js/ui.js";
 
-  guardPage(() => {}); // redirect to dashboard if already logged in
+  guardPage((user, ready) => {
+    // If configuration is missing/invalid, show a helpful banner on load
+    // instead of leaving the page blank or failing only on submit.
+    if (!ready) checkFirebaseAvailability();
+  });
 
   const form = document.getElementById("login-form");
   const errorEl = document.getElementById("login-error");
@@ -87,7 +91,7 @@
       await loginUser({ email, password });
       window.location.href = "dashboard.html";
     } catch (err) {
-      console.error(err);
+      console.error("Login failed:", err && err.code ? err.code : "unknown error");
       showInlineError(errorEl, friendlyAuthError(err));
     } finally {
       setButtonLoading(btn, false);

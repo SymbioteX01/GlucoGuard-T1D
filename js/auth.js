@@ -22,50 +22,82 @@ const PROTECTED_PAGES  = [
 ];
 const PUBLIC_ONLY_PAGES = ["index.html", "login.html", "register.html", ""];
 
+// True while registerUser()/loginUser() is running. The auth-state listener
+// must not redirect a public page to the dashboard in the middle of account
+// creation, or the profile write can be aborted by the navigation.
+let authOperationInProgress = false;
+
+/** Throw a clear, coded error if Firebase failed to initialize. */
+function requireFirebase() {
+  if (!firebaseReady || !auth || !db) {
+    const error = new Error("Firebase is not configured. See docs/FIREBASE_SETUP.md.");
+    error.code = "app/config-invalid";
+    throw error;
+  }
+}
+
 /**
  * Create a brand-new account: Firebase Auth user + Firestore profile document.
  * Throws the original Firebase error on failure so callers can show a
  * friendly message via ui.js's friendlyAuthError().
  */
 export async function registerUser({ name, email, password }) {
-  const credential = await createUserWithEmailAndPassword(auth, email, password);
-  const user       = credential.user;
+  requireFirebase();
+  authOperationInProgress = true;
+  try {
+    const credential = await createUserWithEmailAndPassword(auth, email, password);
+    const user       = credential.user;
 
-  await updateProfile(user, { displayName: name });
+    await updateProfile(user, { displayName: name });
 
-  await setDoc(doc(db, "users", user.uid), {
-    uid:                  user.uid,
-    name,
-    email,
-    createdAt:            serverTimestamp(),
-    onboardingComplete:   false,
-    caregiver:            null,
-    notificationPreference: "app",
-    diabetesType:         "T1D"
-  });
+    await setDoc(doc(db, "users", user.uid), {
+      uid:                  user.uid,
+      name,
+      email,
+      createdAt:            serverTimestamp(),
+      onboardingComplete:   false,
+      caregiver:            null,
+      notificationPreference: "app",
+      diabetesType:         "T1D"
+    });
 
-  return user;
+    return user;
+  } finally {
+    authOperationInProgress = false;
+  }
 }
 
 /** Log in an existing user. Throws on invalid credentials. */
 export async function loginUser({ email, password }) {
-  const credential = await signInWithEmailAndPassword(auth, email, password);
-  return credential.user;
+  requireFirebase();
+  authOperationInProgress = true;
+  try {
+    const credential = await signInWithEmailAndPassword(auth, email, password);
+    return credential.user;
+  } finally {
+    authOperationInProgress = false;
+  }
 }
 
 /** Sign the current user out and send them back to the login page. */
 export async function logoutUser() {
+  if (!firebaseReady || !auth) {
+    window.location.href = "login.html";
+    return;
+  }
   await signOut(auth);
   window.location.href = "login.html";
 }
 
 /** Send a password-reset email. */
 export async function resetPassword(email) {
+  requireFirebase();
   await sendPasswordResetEmail(auth, email);
 }
 
 /** Fetch the current user's Firestore profile document. */
 export async function getUserProfile(uid) {
+  requireFirebase();
   const snap = await getDoc(doc(db, "users", uid));
   return snap.exists() ? snap.data() : null;
 }
@@ -99,7 +131,7 @@ export function guardPage(onReady) {
       window.location.href = "login.html";
       return;
     }
-    if (user && isPublicOnly && page !== "index.html") {
+    if (user && isPublicOnly && page !== "index.html" && !authOperationInProgress) {
       window.location.href = "dashboard.html";
       return;
     }
